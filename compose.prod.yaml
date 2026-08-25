@@ -51,17 +51,32 @@ services:
     # Memory caps below are sized for the CURRENT droplet: 4GB RAM (resized
     # up from 2GB same day). The s-1vcpu-1gb hostname slug is stale from an
     # even earlier size - don't trust it; confirm live specs directly if
-    # this is ever in doubt again, e.g. free -h. Budget: steady-state
-    # (web+db+redis+proxy+certbot, ~2.4GB) leaves ~800-900MB of headroom
-    # for the host/Docker daemon even with one backup job layered on top.
-    # Purpose isn't to squeeze every container tight - it's so ONE
-    # runaway/buggy container gets OOM-killed and restarted (restart:
-    # always) instead of exhausting host RAM and swap-thrashing every
-    # other service along with it.
+    # this is ever in doubt again, e.g. free -h. Purpose isn't to squeeze
+    # every container tight - it's so ONE runaway/buggy container gets
+    # OOM-killed and restarted (restart: always) instead of exhausting
+    # host RAM and swap-thrashing every other service along with it.
+    #
+    # web raised 1024M -> 1536M (2026-08) alongside MaxRequestWorkers 3 -> 5
+    # in docker/apache/mpm_prefork.conf - see that file's comments for the
+    # full sizing math (5 workers x 256M PHP memory_limit = 1280M worst
+    # case). The original 1024M/3-worker pairing, while it fixed the
+    # thrashing incident that prompted it, turned out to starve ordinary
+    # request concurrency badly enough to cause a separate symptom
+    # (intermittent slow two-factor login-code emails - see
+    # usctdp-2fa-email-delay-worker-starvation memory).
+    #
+    # Budget with the new number: steady-state (web 1536M + db 1024M +
+    # redis 192M + proxy 128M + certbot 64M, ~2.9GB) leaves ~1.1GB of
+    # headroom for the host/Docker daemon; with backup + uploads-backup
+    # (512M + 256M) layered on top during their 3:00-3:30am window, worst
+    # case totals ~3.7GB against the droplet's 4GB - roughly 384M
+    # headroom left. Tighter than before; if backup-window instability
+    # shows up, drop back toward 4 workers/1280M here rather than raising
+    # workers further without also raising the droplet size.
     deploy:
       resources:
         limits:
-          memory: 1024M
+          memory: 1536M
     networks:
       - frontend_network
       - backend_network
