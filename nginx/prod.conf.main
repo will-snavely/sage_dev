@@ -1,5 +1,15 @@
 limit_req_zone $binary_remote_addr zone=login_zone:10m rate=10r/m;
 
+# POST-only rate limit for WooCommerce My Account (registration, login,
+# lost-password, family/student edits). An empty key isn't counted, so
+# GETs - ordinary page views - are never throttled.
+map $request_method $account_post_limit_key {
+    POST    $binary_remote_addr;
+    default "";
+}
+limit_req_zone $account_post_limit_key zone=account_post_zone:10m rate=10r/m;
+limit_req_status 429;
+
 server {
     listen PROXY_PORT_HTTP;
     server_name WEB_HOSTNAME www.WEB_HOSTNAME;
@@ -44,6 +54,17 @@ server {
 
     location ~* /wp-login\.php$ {
         limit_req zone=login_zone burst=5 nodelay;
+        proxy_pass http://web:WEB_PORT_HTTP;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_headers_hash_max_size 512;
+        proxy_headers_hash_bucket_size 128;
+    }
+
+    location ^~ /my-account/ {
+        limit_req zone=account_post_zone burst=10 nodelay;
         proxy_pass http://web:WEB_PORT_HTTP;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
